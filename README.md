@@ -51,6 +51,7 @@ Arguments:
 Returns: A data.frame with m rows (sorted by p ascending) containing:
 - The p-values (with any labels retained)
 - One column per requested threshold method
+- Adjusted p-values (`q_*`), where `q_* <= alpha` is equivalent to `Sig_*`
 - Logical columns `Sig_*` indicating significance for each method
 
 Notes:
