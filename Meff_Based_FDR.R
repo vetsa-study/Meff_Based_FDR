@@ -25,6 +25,9 @@
 #' @return A data.frame with m rows (sorted by p ascending) containing:
 #'   - p-values and optional labels
 #'   - one column per requested threshold method
+#'   - columns `q_*` with adjusted p-values (q-values for FDR methods): the
+#'     smallest alpha at which each test would be significant under that
+#'     method, so `q_* <= alpha` is equivalent to `Sig_*`
 #'   - logical columns `Sig_*` indicating significance for each method
 #'   Attributes `Meff`, `alpha`, and `methods` are attached.
 #'
@@ -126,18 +129,38 @@ Meff_based_FDR <- function(data, pi, alpha = 0.05,
   })
   colnames(calls) <- colnames(thresh)
 
+  # Step 5: adjusted p-values / q-values
+  # Each value is the smallest alpha at which the test would be declared
+  # significant under that method, so q <= alpha  <=>  Sig == TRUE.
+  # Step-up methods: q_(i) = min_{k >= i} min(1, p_(k) / c_k), where the
+  # threshold at rank k is alpha * c_k.
+  p_sorted <- p_df[["p"]]
+  step_up_adjust <- function(p, c) {
+    pmin(1, rev(cummin(rev(p / c))))
+  }
+  c_FDR_E <- if (M > 1) 1 / Meff + (i - 1) / (M - 1) * (1 - 1 / Meff) else rep(1 / Meff, M)
+  adj <- cbind(
+    Bonferroni_S = 1 - (1 - p_sorted)^M,
+    Bonferroni_E = 1 - (1 - p_sorted)^Meff,
+    FDR_S        = step_up_adjust(p_sorted, i / M),
+    FDR_E        = step_up_adjust(p_sorted, c_FDR_E)
+  )
+
   # Filter to requested methods (keep order as requested if valid)
   method <- match.arg(method, choices = colnames(thresh), several.ok = TRUE)
   keep_cols <- match(method, colnames(thresh))
   thresh <- thresh[, keep_cols, drop = FALSE]
   calls  <- calls[,  keep_cols, drop = FALSE]
+  adj    <- adj[,    keep_cols, drop = FALSE]
 
-  # Build output: p-values + thresholds + significance
-  # For clarity, append "Sig_" prefix to boolean columns
+  # Build output: p-values + thresholds + adjusted p/q-values + significance
+  # For clarity, append "q_" / "Sig_" prefixes
+  q_df <- as.data.frame(adj)
+  names(q_df) <- paste0("q_", colnames(q_df))
   sig_df <- as.data.frame(calls)
   names(sig_df) <- paste0("Sig_", colnames(sig_df))
 
-  out <- cbind(p_df, as.data.frame(thresh), sig_df)
+  out <- cbind(p_df, as.data.frame(thresh), q_df, sig_df)
   rownames(out) <- NULL
   attr(out, "Meff") <- Meff
   attr(out, "alpha") <- alpha
